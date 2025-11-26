@@ -11,12 +11,12 @@ module Resque
           redis.get(unique_job_queue_key(queue, item)) == '1'
         end
 
-        def self.mark_loner_as_queued(queue, item)
+        def self.mark_loner_as_queued(queue, item, pipeline = nil)
           return unless item_is_a_unique_job?(item)
           key = unique_job_queue_key(queue, item)
-          redis.set(key, 1)
+          (pipeline || redis).set(key, 1)
           unless (ttl = item_ttl(item)) == -1 # no need to incur overhead for default value
-            redis.expire(key, ttl)
+            (pipeline || redis).expire(key, ttl)
           end
         end
 
