@@ -13,6 +13,18 @@ module Resque
       return create_without_loner(queue, klass, *args) if Resque.inline?
       item = { class: klass.to_s, args: args }
       return 'EXISTED' if Resque::Plugins::Loner::Helpers.loner_queued?(queue, item)
+
+      # Guard against nested MULTI when called from inside resque-scheduler's own multi block.
+      # In redis 4.x, @client is replaced with a Pipeline object (responds to :futures) during
+      # a multi block. Opening another multi here would merge a second MULTI command into the
+      # outer pipeline, causing ERR MULTI calls can not be nested from Redis.
+      # Instead, call directly — both commands flow through DeprecatedMulti into the outer pipeline.
+      if Resque.redis.redis.instance_variable_get(:@client).respond_to?(:futures)
+        create_return_value = create_without_loner(queue, klass, *args)
+        Resque::Plugins::Loner::Helpers.mark_loner_as_queued(queue, item)
+        return create_return_value
+      end
+
       # multi block returns array of keys
       create_return_value = false
       Resque.redis.multi do |pipeline|
